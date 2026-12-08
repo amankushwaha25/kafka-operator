@@ -1,0 +1,9 @@
+Kafka {{ .Values.image.tag | default .Chart.AppVersion }} is starting in namespace {{ .Release.Namespace }}.
+
+Inside the cluster:  {{ include "kafka.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:9092
+{{- if .Values.external.enabled }}
+From your machine:   {{ .Values.external.host }}:{{ .Values.external.nodePort }}
+{{- end }}
+
+List topics:
+  kubectl -n {{ .Release.Namespace }} exec {{ include "kafka.fullname" . }}-0 -- /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list

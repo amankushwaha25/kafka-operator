@@ -1,0 +1,115 @@
+{{- $host := include "kafka.brokerHost" . -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "kafka.fullname" . }}
+  labels:
+    {{- include "kafka.labels" . | nindent 4 }}
+spec:
+  # Fixed at 1: more brokers need unique node IDs and a larger controller quorum.
+  replicas: 1
+  serviceName: {{ include "kafka.fullname" . }}-headless
+  selector:
+    matchLabels:
+      {{- include "kafka.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kafka.selectorLabels" . | nindent 8 }}
+    spec:
+      # Kubernetes would otherwise inject variables like KAFKA_PORT for the "kafka" service, and the
+      # image reads every KAFKA_* variable as broker config.
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      # Time for a clean shutdown
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: kafka
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: internal
+              containerPort: 9092
+            - name: controller
+              containerPort: 9093
+            {{- if .Values.external.enabled }}
+            - name: external
+              containerPort: 9094
+            {{- end }}
+          env:
+            - name: CLUSTER_ID
+              value: {{ .Values.clusterId | quote }}
+            - name: KAFKA_HEAP_OPTS
+              value: {{ .Values.heapOpts | quote }}
+            # One process is both broker and KRaft controller.
+            - name: KAFKA_NODE_ID
+              value: "1"
+            - name: KAFKA_PROCESS_ROLES
+              value: "broker,controller"
+            - name: KAFKA_CONTROLLER_QUORUM_VOTERS
+              value: "1@{{ $host }}:9093"
+            - name: KAFKA_CONTROLLER_LISTENER_NAMES
+              value: "CONTROLLER"
+            - name: KAFKA_INTER_BROKER_LISTENER_NAME
+              value: "INTERNAL"
+            # After bootstrapping, clients reconnect to the advertised address, so clients inside and
+            # outside the cluster each need their own listener.
+            - name: KAFKA_LISTENERS
+              value: "INTERNAL://:9092,CONTROLLER://:9093{{ if .Values.external.enabled }},EXTERNAL://:9094{{ end }}"
+            - name: KAFKA_ADVERTISED_LISTENERS
+              value: "INTERNAL://{{ $host }}:9092{{ if .Values.external.enabled }},EXTERNAL://{{ .Values.external.host }}:{{ .Values.external.nodePort }}{{ end }}"
+            - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
+              value: "INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT{{ if .Values.external.enabled }},EXTERNAL:PLAINTEXT{{ end }}"
+            - name: KAFKA_LOG_DIRS
+              value: "/var/lib/kafka/data/logs"
+            # Internal topics default to 3 replicas, which one broker can't provide.
+            - name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR
+              value: "1"
+            - name: KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR
+              value: "1"
+            {{- range $key, $value := .Values.config }}
+            - name: KAFKA_{{ $key | upper | replace "." "_" }}
+              value: {{ $value | quote }}
+            {{- end }}
+          # Allows up to 2 minutes to start before liveness checks begin.
+          startupProbe:
+            tcpSocket:
+              port: internal
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            tcpSocket:
+              port: internal
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: internal
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/kafka/data
+  # "helm uninstall" leaves this volume claim behind, so the data survives a reinstall.
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.persistence.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.size }}

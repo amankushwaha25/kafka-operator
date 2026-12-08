@@ -1,0 +1,10 @@
+apiVersion: myk8s.io/v1alpha1 # group/version
+kind: KafkaTopic
+metadata:
+  name: kafka-topic-topic1
+  namespace: default
+spec:
+  topicName: "topic1"
+  partitions: 1
+  replicationFactor: 1
+  deletionPolicy: "Retain"

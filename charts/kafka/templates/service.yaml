@@ -1,0 +1,54 @@
+# Clients inside the cluster bootstrap from this service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kafka.fullname" . }}
+  labels:
+    {{- include "kafka.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "kafka.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: internal
+      port: 9092
+      targetPort: internal
+---
+# Gives the broker pod a stable DNS name.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kafka.fullname" . }}-headless
+  labels:
+    {{- include "kafka.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  # The broker must resolve its own name before it is ready.
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "kafka.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: internal
+      port: 9092
+      targetPort: internal
+    - name: controller
+      port: 9093
+      targetPort: controller
+{{- if .Values.external.enabled }}
+---
+# Clients outside the cluster connect through this port on the node.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "kafka.fullname" . }}-external
+  labels:
+    {{- include "kafka.labels" . | nindent 4 }}
+spec:
+  type: NodePort
+  selector:
+    {{- include "kafka.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: external
+      port: 9094
+      targetPort: external
+      nodePort: {{ .Values.external.nodePort }}
+{{- end }}

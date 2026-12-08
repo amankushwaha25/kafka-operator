@@ -1,0 +1,36 @@
+image:
+  repository: apache/kafka
+  # Defaults to appVersion in Chart.yaml
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# Identifies the cluster's data on disk. Kafka refuses to start if this changes while the old
+# volume still exists.
+clusterId: "TVjbPC5RTfytqPRh2fovPA"
+
+# JVM heap. Keep it well below resources.limits.memory: Kafka also uses off-heap memory.
+heapOpts: "-Xms384m -Xmx384m"
+
+# Extra broker settings, e.g. log.retention.hours becomes KAFKA_LOG_RETENTION_HOURS
+config:
+  # Topics must come from the operator, not appear because a client mistyped a name.
+  auto.create.topics.enable: "false"
+  log.retention.hours: "24"
+
+# Access from outside the cluster, e.g. an operator started with "go run ./cmd"
+external:
+  enabled: true
+  host: localhost
+  nodePort: 30092
+
+persistence:
+  size: 2Gi
+  # Empty uses the cluster's default StorageClass
+  storageClass: ""
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 640Mi
+  limits:
+    memory: 1Gi
