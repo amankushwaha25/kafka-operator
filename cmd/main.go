@@ -21,6 +21,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strings"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
@@ -39,6 +40,7 @@ import (
 
 	myk8sv1alpha1 "github.com/amankushwaha25/kafka-operator/api/v1alpha1"
 	"github.com/amankushwaha25/kafka-operator/internal/controller"
+	"github.com/amankushwaha25/kafka-operator/internal/kafka"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -56,6 +58,7 @@ func init() {
 
 // nolint:gocyclo
 func main() {
+	var kafkaBrokers string
 	var metricsAddr string
 	var metricsCertPath, metricsCertName, metricsCertKey string
 	var webhookCertPath, webhookCertName, webhookCertKey string
@@ -66,6 +69,7 @@ func main() {
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
+	flag.StringVar(&kafkaBrokers, "kafka-brokers", "localhost:30092", "Comma-separated list of Kafka bootstrap brokers.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "The address the probe endpoint binds to.")
 	flag.BoolVar(&enableLeaderElection, "leader-elect", false,
 		"Enable leader election for controller manager. "+
@@ -201,10 +205,17 @@ func main() {
 		setupLog.Error(err, "unable to start manager")
 		os.Exit(1)
 	}
+	kafkaAdmin, err := kafka.NewFranzAdmin(strings.Split(kafkaBrokers, ","))
+	if err != nil {
+		setupLog.Error(err, "unable to create kafka admin client")
+		os.Exit(1)
+	}
+	defer kafkaAdmin.Close()
 
 	if err := (&controller.KafkaTopicReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
+		Kafka:  kafkaAdmin,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "KafkaTopic")
 		os.Exit(1)

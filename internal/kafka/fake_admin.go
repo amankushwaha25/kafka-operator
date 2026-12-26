@@ -8,8 +8,8 @@ import (
 )
 
 type FakeAdmin struct {
-	mu     sync.Mutex            
-	topics map[string]*TopicInfo 
+	mu     sync.Mutex
+	topics map[string]*TopicInfo
 }
 
 var _ Admin = (*FakeAdmin)(nil)

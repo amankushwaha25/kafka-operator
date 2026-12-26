@@ -9,38 +9,38 @@ import (
 	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
-type FranzAdmin struct{
-	client *kgo.Client //connection to the brokers
-	admin *kadm.Client //admin api built on top of connection
+type FranzAdmin struct {
+	client *kgo.Client  //connection to the brokers
+	admin  *kadm.Client //admin api built on top of connection
 }
 
 var _ Admin = (*FranzAdmin)(nil)
 
-func NewFranzAdmin(brokers [] string) (*FranzAdmin, error){
+func NewFranzAdmin(brokers []string) (*FranzAdmin, error) {
 	client, err := kgo.NewClient(kgo.SeedBrokers(brokers...))
-	if err != nil{
-		return nil, err 
+	if err != nil {
+		return nil, err
 	}
 	return &FranzAdmin{client: client, admin: kadm.NewClient(client)}, nil
 }
 
-func (f *FranzAdmin) GetTopic(ctx context.Context, name string) (*TopicInfo, error){
+func (f *FranzAdmin) GetTopic(ctx context.Context, name string) (*TopicInfo, error) {
 	topics, err := f.admin.ListTopics(ctx, name)
-	if err != nil{
+	if err != nil {
 		return nil, err
 	}
 	detail, found := topics[name]
-	if !found || errors.Is(detail.Err, kerr.UnknownTopicOrPartition){
+	if !found || errors.Is(detail.Err, kerr.UnknownTopicOrPartition) {
 		return nil, nil
 	}
-	if detail.Err != nil{
+	if detail.Err != nil {
 		return nil, detail.Err
 	}
-	
+
 	topicInfo := TopicInfo{
-		Name: name,
+		Name:       name,
 		Partitions: int32(len(detail.Partitions)),
-		Config: map[string]string{},
+		Config:     map[string]string{},
 	}
 	if p0, ok := detail.Partitions[0]; ok {
 		topicInfo.ReplicationFactor = int32(len(p0.Replicas))
@@ -66,19 +66,19 @@ func (f *FranzAdmin) GetTopic(ctx context.Context, name string) (*TopicInfo, err
 func (f *FranzAdmin) CreateTopic(ctx context.Context, t TopicInfo) error {
 	config := make(map[string]*string, len(t.Config))
 
-	for k, v := range t.Config{
+	for k, v := range t.Config {
 		config[k] = &(v)
 	}
-	resp, err := f.admin.CreateTopic(ctx, 
-		t.Partitions, 
+	resp, err := f.admin.CreateTopic(ctx,
+		t.Partitions,
 		int16(t.ReplicationFactor),
 		config,
 		t.Name)
-	
-	if err != nil{
+
+	if err != nil {
 		return err
 	}
-	if resp.Err != nil && !errors.Is(resp.Err, kerr.TopicAlreadyExists){
+	if resp.Err != nil && !errors.Is(resp.Err, kerr.TopicAlreadyExists) {
 		return resp.Err
 	}
 	return nil
@@ -86,10 +86,10 @@ func (f *FranzAdmin) CreateTopic(ctx context.Context, t TopicInfo) error {
 func (f *FranzAdmin) AddPartitions(ctx context.Context, name string, total int32) error {
 	resps, err := f.admin.UpdatePartitions(ctx, int(total), name)
 	if err != nil {
-		return err 
+		return err
 	}
 	if resp, ok := resps[name]; ok && resp.Err != nil {
-		return resp.Err 
+		return resp.Err
 	}
 	return nil
 }
