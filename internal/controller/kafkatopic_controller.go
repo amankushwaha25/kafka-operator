@@ -18,44 +18,61 @@ package controller
 
 import (
 	"context"
+	"time"
 
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apiserver/pkg/reconcilers"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	myk8sv1alpha1 "github.com/amankushwaha25/kafka-operator/api/v1alpha1"
+	"github.com/amankushwaha25/kafka-operator/internal/kafka"
 )
 
 type KafkaTopicReconciler struct {
 	client.Client
-	Scheme *runtime.Scheme
+	Scheme *runtime.Scheme 
+	Kafka kafka.Admin
 }
 
 // +kubebuilder:rbac:groups=myk8s.io,resources=kafkatopics,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=myk8s.io,resources=kafkatopics/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=myk8s.io,resources=kafkatopics/finalizers,verbs=update
 
-func (r *KafkaTopicReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	log := logf.FromContext(ctx)
+func (reconciler *KafkaTopicReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error){
 
 	var topic myk8sv1alpha1.KafkaTopic
-	if err := r.Get(ctx, req.NamespacedName, &topic); err != nil {
+
+	if err:= reconciler.Get(ctx, req.NamespacedName, &topic); err != nil{
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-
 	topicName := topic.Spec.TopicName
-	if topicName == "" {
+	if topicName == ""{
 		topicName = topic.Name
 	}
+	current, err := reconciler.Kafka.GetTopic(ctx, topicName)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if current == nil {
+		err := reconciler.Kafka.CreateTopic(ctx, kafka.TopicInfo{
+			Name: topicName,
+			Partitions: topic.Spec.Partitions,
+			ReplicationFactor: topic.Spec.ReplicationFactor,
+			Config: topic.Spec.Config,
+		})
+		if err != nil{
+			return ctrl.Result{}, err
+		}
+		return ctrl.Result{RequeueAfter: time.Minute}, nil
+	}
 
-	log.Info("reconcile", "topic", topicName, "partitions", topic.Spec.Partitions, "replicationFactor", topic.Spec.ReplicationFactor)
 	return ctrl.Result{}, nil
 }
 
-func (r *KafkaTopicReconciler) SetupWithManager(mgr ctrl.Manager) error {
+func (reconciler *KafkaTopicReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&myk8sv1alpha1.KafkaTopic{}).
-		Named("kafkatopic").
-		Complete(r)
+	For(&myk8sv1alpha1.KafkaTopic{}).
+	Named("kafkatopic").
+	Complete(reconciler)
 }
